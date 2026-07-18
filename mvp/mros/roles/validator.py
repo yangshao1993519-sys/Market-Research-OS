@@ -141,9 +141,11 @@ class Validator(Role):
         for r in records:
             existing = db.get("Validation", r["validation_id"])
             if existing and existing.get("result", "").startswith("待验证"):
-                # 覆盖占位记录
                 r["conclusion"] = f"[盘后更新] {r['conclusion']}"
             db.insert("Validation", r)
+
+        # 自动刷新 hypothesis 累积统计
+        stats = db.update_hypothesis_stats()
 
         hit = sum(1 for r in records if r["result"] == "支持")
         miss = sum(1 for r in records if r["result"] == "不支持")

@@ -69,7 +69,7 @@ class Database:
 
     # ---------- Schema 初始化 ----------
     def init(self):
-        """按 schema JSON 创建表（若不存在）。"""
+        """按 schema JSON 创建表（若不存在）并建立关键索引。"""
         objects = load_schema()
         with self.connect() as conn:
             for obj_name, fields in objects.items():
@@ -77,15 +77,14 @@ class Database:
                 cols = ",\n  ".join(
                     f"{f} {_field_to_sql_type(f)}" for f in fields
                 )
-                # id 字段单独做主键
                 pk = f"{fields[0]} TEXT PRIMARY KEY"
                 cols_def = pk + ",\n  " + ",\n  ".join(
                     f"{f} {_field_to_sql_type(f)}" for f in fields[1:]
                 )
                 conn.execute(f"CREATE TABLE IF NOT EXISTS {table} (\n  {cols_def}\n)")
-            # 通用审计表
-            conn.execute(
-                """
+
+            # 审计表
+            conn.execute("""
                 CREATE TABLE IF NOT EXISTS audit_log (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     ts TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -95,8 +94,29 @@ class Database:
                     object_id TEXT,
                     payload TEXT
                 )
-                """
-            )
+            """)
+
+            # ----- 关键索引 -----
+            idx_specs = [
+                ("idx_events_date", "events", "occurred_at"),
+                ("idx_events_type", "events", "event_type"),
+                ("idx_chains_status", "causal_chains", "status"),
+                ("idx_chains_event", "causal_chains", "event_ids"),
+                ("idx_hyps_status", "hypotheses", "status"),
+                ("idx_hyps_chain", "hypotheses", "chain_id"),
+                ("idx_vals_hyp", "validations", "hypothesis_id"),
+                ("idx_vals_chain", "validations", "chain_id"),
+                ("idx_vals_date", "validations", "verify_date"),
+                ("idx_vals_result", "validations", "result"),
+                ("idx_patterns_alert", "patterns", "next_alert_date"),
+                ("idx_patterns_status", "patterns", "status"),
+                ("idx_audit_ts", "audit_log", "ts"),
+            ]
+            for idx_name, tbl, col in idx_specs:
+                try:
+                    conn.execute(f"CREATE INDEX IF NOT EXISTS {idx_name} ON {tbl}({col})")
+                except Exception:
+                    pass  # 已存在则忽略
 
     # ---------- 通用 CRUD ----------
     def insert(self, obj_type: str, record: dict[str, Any]) -> None:
@@ -131,6 +151,31 @@ class Database:
         table = OBJECT_TABLE[obj_type]
         with self.connect() as conn:
             return conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+
+    # ---------- 累积统计 ----------
+    def update_hypothesis_stats(self) -> dict[str, int]:
+        """从 validations 表汇总每条 hypothesis 的 hit/miss，更新 hypothesis 表的 cumulative_hits/cumulative_misses。"""
+        with self.connect() as conn:
+            # 统计每条 hypothesis 的验证结果
+            rows = conn.execute("""
+                SELECT hypothesis_id,
+                       SUM(CASE WHEN result='支持' THEN 1 ELSE 0 END) as hits,
+                       SUM(CASE WHEN result='不支持' THEN 1 ELSE 0 END) as misses
+                FROM validations
+                WHERE result IN ('支持','不支持')
+                GROUP BY hypothesis_id
+            """).fetchall()
+            updated = 0
+            for row in rows:
+                hid = row["hypothesis_id"]
+                hits = row["hits"]
+                misses = row["misses"]
+                conn.execute(
+                    "UPDATE hypotheses SET cumulative_hits=?, cumulative_misses=? WHERE hypothesis_id=?",
+                    (str(hits), str(misses), hid)
+                )
+                updated += conn.total_changes
+            return {"updated_hypotheses": updated, "total_checked": len(rows)}
 
     def _audit(self, conn, action: str, obj_type: str, obj_id: Any, payload: dict):
         conn.execute(

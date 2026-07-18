@@ -24,6 +24,7 @@ from .roles.validator import Validator
 from .roles.pattern_monitor import PatternMonitor
 from .roles.red_team import RedTeam
 from .roles.report_editor import ReportEditor
+from .roles.html_reporter import HTMLReportEditor
 from .roles.knowledge_lifecycle import KnowledgeLifecycleManager
 
 log = logging.getLogger("mros.workflow")
@@ -39,7 +40,7 @@ ROLE_REGISTRY = {
     "Validator": Validator(),
     "PatternMonitor": PatternMonitor(),
     "RedTeamReviewer": RedTeam(),
-    "ReportEditor": ReportEditor(),
+    "ReportEditor": HTMLReportEditor(),
     "KnowledgeLifecycleManager": KnowledgeLifecycleManager(),
 }
 

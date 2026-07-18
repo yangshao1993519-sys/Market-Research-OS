@@ -13,6 +13,7 @@
 """
 import sys
 import json
+import re
 import logging
 from pathlib import Path
 from datetime import datetime, timedelta
@@ -31,6 +32,39 @@ logging.basicConfig(
     datefmt="%H:%M:%S",
 )
 log = logging.getLogger("run_daily")
+
+
+def _render_postclose_html(run_date: str, records: list, hit: int, miss: int, partial: int, nodata: int) -> str:
+    valid = hit + miss + partial
+    hit_pct = round(hit / max(valid, 1) * 100)
+    rows = ""
+    for r in records:
+        icon = {"支持": "✅", "不支持": "❌", "部分支持": "🟡"}.get(r["result"], "⬜")
+        color = {"支持": "color:#1a8040", "不支持": "color:#d94040", "部分支持": "color:#d97706"}.get(r["result"], "")
+        rows += f'<tr><td><code>{r["chain_id"]}</code></td><td>{r["predicted_direction"]}</td><td>{r["actual_direction"]}</td><td style="{color};font-weight:600">{icon} {r["result"]}</td><td>{r.get("anomalies","")[:60]}</td></tr>\n'
+    return rf"""<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>盘后验证 · {run_date}</title>
+<style>*{{margin:0;padding:0;box-sizing:border-box}}body{{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#f5f6f8;color:#1a1a2e;line-height:1.7}} 
+.header{{background:#1a1a2e;color:#e8e9f0;padding:32px 40px}}h1{{font-size:24px;color:#c9a84c}} 
+.stats{{display:grid;grid-template-columns:repeat(5,1fr);gap:0;margin-top:20px;border-top:1px solid rgba(255,255,255,.1);padding-top:18px}}
+.stat{{text-align:center}}.stat-val{{font-size:28px;font-weight:700}}.stat-label{{font-size:11px;color:rgba(255,255,255,.5);margin-top:4px}}
+.stat-val.hit{{color:#1a8040}}.stat-val.miss{{color:#d94040}}.stat-val.partial{{color:#d97706}}
+.container{{max-width:900px;margin:32px auto;padding:0 24px}}
+table{{width:100%;border-collapse:collapse;background:#fff;border-radius:6px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.06);margin-bottom:32px}}
+thead{{background:#1a1a2e;color:#e8e9f0}}th{{padding:10px 14px;text-align:left;font-size:11px;letter-spacing:.05em}}
+td{{padding:10px 14px;border-bottom:1px solid #e2e4e9;font-size:13px}}tr:hover{{background:#f9fafb}}
+.footer{{text-align:center;padding:28px;font-size:12px;color:#5a5f7a;background:#1a1a2e;color:rgba(232,233,240,.5);margin-top:40px}}
+</style></head><body>
+<div class="header"><h1>盘后验证报告 · {run_date}</h1><p style="font-size:13px;color:rgba(255,255,255,.6)">用今日行情验证此前因果链预测方向</p>
+<div class="stats"><div class="stat"><div class="stat-val">{len(records)}</div><div class="stat-label">验证总数</div></div>
+<div class="stat"><div class="stat-val hit">{hit}</div><div class="stat-label">✅ 支持</div></div>
+<div class="stat"><div class="stat-val miss">{miss}</div><div class="stat-label">❌ 不支持</div></div>
+<div class="stat"><div class="stat-val partial">{partial}</div><div class="stat-label">🟡 部分</div></div>
+<div class="stat"><div class="stat-val">{nodata}</div><div class="stat-label">⬜ 无数据</div></div></div>
+<p style="margin-top:14px;font-size:14px">命中率：<strong>{hit}/{valid}</strong> = <strong>{hit_pct}%</strong></p></div>
+<div class="container">
+<table><thead><tr><th>因果链</th><th>预测方向</th><th>实际方向</th><th>结果</th><th>参考指数</th></tr></thead><tbody>{rows}</tbody></table>
+<p style="font-size:12px;color:#5a5f7a">⚠ 验证结果已累积写入对应假设。连续 {miss} 次被证伪的链条将触发人工审查。</p></div>
+<div class="footer">Market Research OS v0.1 · {run_date}<br>⚠ 本报告不构成投资建议。历史统计和规律提醒均可能失效。</div></body></html>"""
 
 
 def mode_pre_open(db: Database, run_date: str) -> dict:
@@ -76,38 +110,12 @@ def mode_post_close(db: Database, run_date: str) -> dict:
     partial = summary.get("partial", 0) if isinstance(summary, dict) else 0
     nodata = summary.get("nodata", 0) if isinstance(summary, dict) else 0
 
-    # 生成简短的盘后验证报告
-    report_lines = [
-        f"# 盘后验证报告 - {run_date}",
-        f"",
-        f"> 用今日行情验证此前生成的因果链预测。",
-        f"",
-        f"| 指标 | 数值 |",
-        f"|---|---|",
-        f"| 验证因果链数 | {len(records)} |",
-        f"| ✅ 支持 | {hit} |",
-        f"| ❌ 不支持 | {miss} |",
-        f"| 🟡 部分支持 | {partial} |",
-        f"| ⬜ 数据不可用 | {nodata} |",
-        f"",
-        f"## 逐链详情",
-        f"",
-        f"| 因果链 | 预测 | 实际 | 结果 | 参考指数 |",
-        f"|---|---|---|---|---|",
-    ]
-    for r in records:
-        icon = {"支持": "✅", "不支持": "❌", "部分支持": "🟡"}.get(r["result"], "⬜")
-        report_lines.append(
-            f"| `{r['chain_id']}` | {r['predicted_direction']} "
-            f"| {r['actual_direction']} | {icon} {r['result']} "
-            f"| {r.get('anomalies','')[:50]} |"
-        )
-    report_lines.append("")
-    report_lines.append(f"> ⚠️ 验证结果会累积写入对应假设的历史记录。被多次证伪的链条将触发人工审查。")
+    # 生成盘后验证 HTML 报告
+    report_html = _render_postclose_html(run_date, records, hit, miss, partial, nodata)
 
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
-    report_path = REPORT_DIR / f"postclose_{run_date}.md"
-    report_path.write_text("\n".join(report_lines), encoding="utf-8")
+    report_path = REPORT_DIR / f"postclose_{run_date}.html"
+    report_path.write_text(report_html, encoding="utf-8")
 
     return {
         "post_close": {
@@ -155,7 +163,6 @@ if __name__ == "__main__":
             run_date = a
             break
 
-    import re
     db = Database(DB_PATH)
     db.init()
 

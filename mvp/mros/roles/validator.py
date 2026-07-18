@@ -147,6 +147,9 @@ class Validator(Role):
         # 自动刷新 hypothesis 累积统计
         stats = db.update_hypothesis_stats()
 
+        # 自动降级检查
+        degraded = db.auto_degrade_hypotheses()
+
         hit = sum(1 for r in records if r["result"] == "支持")
         miss = sum(1 for r in records if r["result"] == "不支持")
         partial = sum(1 for r in records if "部分" in r["result"])
@@ -158,6 +161,7 @@ class Validator(Role):
             "validation_records": records,
             "mode": "post-close",
             "count": total,
+            "degraded": degraded,
             "validation_summary": {
                 "total": total, "hit": hit, "miss": miss,
                 "partial": partial, "nodata": nodata,

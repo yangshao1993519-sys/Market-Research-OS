@@ -156,7 +156,6 @@ class Database:
     def update_hypothesis_stats(self) -> dict[str, int]:
         """从 validations 表汇总每条 hypothesis 的 hit/miss，更新 hypothesis 表的 cumulative_hits/cumulative_misses。"""
         with self.connect() as conn:
-            # 统计每条 hypothesis 的验证结果
             rows = conn.execute("""
                 SELECT hypothesis_id,
                        SUM(CASE WHEN result='支持' THEN 1 ELSE 0 END) as hits,
@@ -176,6 +175,89 @@ class Database:
                 )
                 updated += conn.total_changes
             return {"updated_hypotheses": updated, "total_checked": len(rows)}
+
+    # ---------- 自动降级 ----------
+    def auto_degrade_hypotheses(self) -> list[dict]:
+        """
+        检查每条 hypothesis 的累积验证记录。
+        规则：
+          - 连续证伪 >= 3 次（最近 3 条结果全为'不支持'）→ 自动标记为"失效"
+          - 累计证伪 >= 5 次 → 标记为"失效"
+          - 命中率 < 30% 且总样本 >= 5 → 标记为"条件有效"（降一级）
+        返回：被降级的 hypothesis 列表（供生成 HumanJudgment）
+        """
+        degraded = []
+        with self.connect() as conn:
+            # 读取所有验证记录，按 hypothesis 分组按日期排序
+            hyps = conn.execute("""
+                SELECT hypothesis_id, cumulative_hits, cumulative_misses, status
+                FROM hypotheses WHERE status NOT IN ('失效','暂停')
+            """).fetchall()
+
+            for h in hyps:
+                hid = h["hypothesis_id"]
+                misses_str = h["cumulative_misses"] or "0"
+                hits_str = h["cumulative_hits"] or "0"
+                misses = int(misses_str)
+                hits = int(hits_str)
+                total = hits + misses
+
+                # 获取最近 5 条验证记录（按日期倒序）
+                recent = conn.execute("""
+                    SELECT result, verify_date FROM validations
+                    WHERE hypothesis_id=? AND result IN ('支持','不支持')
+                    ORDER BY verify_date DESC LIMIT 5
+                """, (hid,)).fetchall()
+
+                degraded_reason = None
+                new_status = None
+
+                # 规则1：最近3条全是"不支持"
+                if len(recent) >= 3 and all(r["result"] == "不支持" for r in recent[:3]):
+                    degraded_reason = f"近 3 次验证全部证伪（最近日期：{recent[0]['verify_date']}）"
+                    new_status = "失效"
+
+                # 规则2：累计证伪 >= 5
+                elif misses >= 5:
+                    degraded_reason = f"累计证伪 {misses} 次（命中 {hits} 次），触发降级阈值"
+                    new_status = "失效"
+
+                # 规则3：命中率 < 30% 且样本 >= 5
+                elif total >= 5 and hits / total < 0.30:
+                    degraded_reason = f"命中率 {hits}/{total} = {round(hits/total*100)}%，低于 30% 阈值"
+                    new_status = "条件有效"
+
+                if new_status:
+                    conn.execute(
+                        "UPDATE hypotheses SET status=?, version='v' || CAST(CAST(SUBSTR(version,2) AS INTEGER)+1 AS TEXT) WHERE hypothesis_id=?",
+                        (new_status, hid)
+                    )
+                    auto_jid = f"HJ-AUTO-{hid}"
+                    conn.execute(
+                        "INSERT OR REPLACE INTO judgments(task_id, question, ai_view, supporting_evidence, counter_evidence, decision_needed, human_conclusion, reason, follow_up) VALUES (?,?,?,?,?,?,?,?,?)",
+                        (
+                            auto_jid,
+                            f"自动降级审查：{hid}",
+                            f"系统自动标记为「{new_status}」",
+                            f"命中 {hits} 次 / 证伪 {misses} 次",
+                            degraded_reason,
+                            f"确认是否降级为「{new_status}」",
+                            "",
+                            "",
+                            "人工确认后可恢复或正式废弃",
+                        )
+                    )
+                    self._audit(conn, "auto_degrade", "Hypothesis", hid,
+                                {"old_status": h["status"], "new_status": new_status, "reason": degraded_reason})
+                    degraded.append({
+                        "hypothesis_id": hid,
+                        "old_status": h["status"],
+                        "new_status": new_status,
+                        "reason": degraded_reason,
+                        "judgment_id": auto_jid,
+                    })
+
+        return degraded
 
     def _audit(self, conn, action: str, obj_type: str, obj_id: Any, payload: dict):
         conn.execute(

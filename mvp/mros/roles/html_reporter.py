@@ -716,6 +716,59 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
 </div><!-- .container -->
 
+<!-- ============ 十、验证历史趋势 ============ -->
+{% if chain_histories %}
+<div class="container" style="margin-top:-20px;">
+  <div class="section">
+    <div class="section-title"><span class="num">十</span> 验证历史与趋势</div>
+    {% for ch in chain_histories %}
+    <div class="chain-card">
+      <div class="chain-title">{{ ch.chain_id }}</div>
+      <div class="chart-row" style="display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap;">
+        <div style="flex-shrink:0;">
+          <svg width="280" height="80" xmlns="http://www.w3.org/2000/svg">
+            <rect width="280" height="80" fill="#f9fafb" rx="4"/>
+            {% for bar in ch.bars -%}
+            <rect x="{{ bar.x }}" y="{{ bar.y }}" width="36" height="{{ bar.h }}" fill="{{ bar.color }}" rx="3" opacity="0.85">
+              <title>{{ bar.label }}: {{ bar.result }}</title>
+            </rect>
+            <text x="{{ bar.x + 18 }}" y="72" text-anchor="middle" font-size="9" fill="#6b7280">{{ bar.date_short }}</text>
+            {%- endfor %}
+            <line x1="0" y1="40" x2="280" y2="40" stroke="#e2e4e9" stroke-dasharray="4,3"/>
+          </svg>
+          <div style="font-size:10px;color:#9ca3af;margin-top:4px;text-align:center;">◀ 旧 &nbsp;&nbsp; 验证日期 &nbsp;&nbsp; 新 ▶</div>
+        </div>
+        <div style="flex:1;min-width:200px;">
+          <div style="font-size:13px;font-weight:600;margin-bottom:8px;">{{ ch.start_var[:40] }}</div>
+          <div style="display:flex;gap:16px;font-size:12px;">
+            <div><span style="color:#1a8040;">●</span> 命中 <strong>{{ ch.hits }}</strong></div>
+            <div><span style="color:#d94040;">●</span> 证伪 <strong>{{ ch.misses }}</strong></div>
+            <div>命中率 <strong>{{ ch.hit_rate }}</strong></div>
+            <div>趋势 {{ ch.trend }}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+{% if degraded %}
+<div class="container" style="margin-top:-20px;">
+  <div class="section">
+    <div class="section-title" style="border-bottom-color:#d94040;color:#d94040;"><span class="num" style="background:#d94040;">⚠</span> 自动降级通知</div>
+    {% for d in degraded %}
+    <div class="judgment-item" style="border-color:#fca5a5;background:#fef2f2;">
+      <div class="hj-label">{{ d.judgment_id }}</div>
+      <strong>{{ d.hypothesis_id }}</strong>：{{ d.reason }}
+      <div style="margin-top:4px;font-size:12px;">状态变更：<span style="text-decoration:line-through;color:#9ca3af;">{{ d.old_status }}</span> → <span style="color:#d94040;font-weight:700;">{{ d.new_status }}</span></div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
 <!-- ============ FOOTER ============ -->
 <div class="footer">
   <strong>Market Research OS</strong> v0.1 &nbsp;·&nbsp; {{ run_date }}<br>
@@ -732,6 +785,7 @@ class HTMLReportEditor(Role):
     mandatory_constraint = "不得隐藏证据等级和不确定性"
 
     def run(self, ctx: Context) -> dict:
+        db = ctx.db
         events = ctx.get("events") or []
         chains = ctx.get("causal_chains") or []
         main_chains = [c for c in chains if c["chain_id"].endswith("-M")]
@@ -740,6 +794,24 @@ class HTMLReportEditor(Role):
         alerts = ctx.get("alerts") or []
         queue = ctx.get("research_queue") or []
         counter = ctx.get("counter_evidence") or []
+
+        # 从数据库读取验证历史（查全部主链，不只是当前工作流产生的）
+        all_db_chains = db.list("CausalChain")
+        all_main = [c for c in all_db_chains if c["chain_id"].endswith("-M")]
+        chain_histories = self._build_chain_histories(db, all_main)
+        all_judgments = db.list("HumanJudgment")
+        raw_degraded = [j for j in all_judgments if j.get("task_id", "").startswith("HJ-AUTO-")]
+        # 把 HumanJudgment 记录映射为模板可用的降级通知字段
+        degraded = []
+        for j in raw_degraded:
+            hyp_match = db.get("Hypothesis", j.get("question","").replace("自动降级审查：","") if j.get("question") else "")
+            degraded.append({
+                "judgment_id": j.get("task_id",""),
+                "hypothesis_id": j.get("question","").replace("自动降级审查：",""),
+                "reason": j.get("counter_evidence",""),
+                "old_status": "待研究" if not hyp_match else "验证中",
+                "new_status": j.get("ai_view","").replace("系统自动标记为「","").replace("」",""),
+            })
 
         # 数据预处理
         events_data = [self._enrich_event(e) for e in events]
@@ -768,6 +840,9 @@ class HTMLReportEditor(Role):
             alerts=alerts,
             research_queue=queue,
             counter_evidence=ce_data,
+            chain_histories=chain_histories,
+            n_degraded=len(degraded),
+            degraded=degraded,
             selection_rationale=ctx.upstream.get("selection_rationale",
                 "从候选中按影响范围、可验证性、时效性、知识增量、决策相关性五维评分筛选。"),
         )
@@ -777,6 +852,67 @@ class HTMLReportEditor(Role):
         out_path = out_dir / f"daily_{ctx.run_date}.html"
         out_path.write_text(html, encoding="utf-8")
         return {"daily_report": str(out_path), "html": html}
+
+    # ========== 验证历史图表数据 ==========
+    @staticmethod
+    def _build_chain_histories(db, main_chains: list) -> list[dict]:
+        """为每条主因果链构建验证历史数据（用于 SVG 柱状图）。只返回有验证记录的链。"""
+        histories = []
+        for c in main_chains:
+            cid = c["chain_id"]
+            vals = db.list("Validation")
+            chain_vals = [v for v in vals if v.get("chain_id") == cid
+                         and v.get("result") not in ("待验证（盘后自动执行）", "无法验证（所有数据源不可用）", "无法判断", "延期验证")
+                         and v.get("verify_date")]
+            # 跳过没有验证记录的链
+            real_vals = [v for v in chain_vals if v.get("result") in ("支持", "不支持", "部分支持")]
+            if not real_vals:
+                continue
+            chain_vals.sort(key=lambda v: v.get("verify_date", ""))
+
+            hits = sum(1 for v in chain_vals if v.get("result") == "支持")
+            misses = sum(1 for v in chain_vals if v.get("result") == "不支持")
+            total_v = hits + misses
+            hit_rate = f"{round(hits / max(total_v, 1) * 100)}%" if total_v > 0 else "—"
+
+            # 趋势判断：最近 3 条 vs 全部
+            if total_v >= 3:
+                recent_hits = sum(1 for v in chain_vals[-3:] if v.get("result") == "支持")
+                trend = "▲ 改善" if recent_hits >= 2 else ("▼ 恶化" if recent_hits == 0 else "→ 持平")
+            else:
+                trend = "— 样本不足"
+
+            # SVG 柱状图数据（最多显示最近 7 条）
+            bars = []
+            recent = chain_vals[-7:]
+            bar_width = 36
+            for i, v in enumerate(recent):
+                r = v.get("result", "")
+                color = "#1a8040" if r == "支持" else ("#d94040" if r == "不支持" else "#d97706")
+                h = 30 if r == "支持" else (25 if r == "不支持" else 20)
+                y = 40 - h if r == "支持" else 40
+                date_str = v.get("verify_date", "")[-5:] if v.get("verify_date") else "?"
+                bars.append({
+                    "x": i * (bar_width + 4) + 4,
+                    "y": y,
+                    "h": h,
+                    "color": color,
+                    "label": v.get("verify_date", ""),
+                    "result": r,
+                    "date_short": date_str,
+                })
+
+            histories.append({
+                "chain_id": cid,
+                "start_var": c.get("start_variable", ""),
+                "hits": hits,
+                "misses": misses,
+                "hit_rate": hit_rate,
+                "trend": trend,
+                "bars": bars,
+                "total_verifications": total_v,
+            })
+        return histories
 
     # ========== Enrichment helpers ==========
     @staticmethod

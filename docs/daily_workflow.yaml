@@ -1,0 +1,64 @@
+version: 0.1
+timezone: Asia/Shanghai
+workflow:
+  - id: collect
+    role: Collector
+    input: configured_sources
+    output: raw_items
+    rule: preserve_source_and_timestamp
+  - id: curate
+    role: Curator
+    input: raw_items
+    output: normalized_items
+    depends_on: [collect]
+  - id: eventize
+    role: EventParser
+    input: normalized_items
+    output: events
+    depends_on: [curate]
+  - id: causal_analysis
+    role: CausalAnalyst
+    input: events
+    output: causal_chains
+    constraints:
+      max_chains_per_event: 3
+      require_alternative_explanation: true
+      require_falsification_condition: true
+  - id: prioritize_questions
+    role: ResearchCoordinator
+    input: [events, causal_chains, active_patterns]
+    output: research_queue
+    constraints:
+      max_daily_questions: 3
+  - id: validate
+    role: Validator
+    input: research_queue
+    output: validation_records
+    rules:
+      segment_by_market_regime: true
+      report_negative_results: true
+  - id: pattern_alerts
+    role: PatternMonitor
+    input: [calendar, pattern_library, market_state]
+    output: alerts
+    horizon_days: 30
+  - id: red_team
+    role: RedTeamReviewer
+    input: [causal_chains, validation_records]
+    output: counter_evidence
+  - id: report
+    role: ReportEditor
+    input: [events, causal_chains, validation_records, alerts, counter_evidence]
+    output: daily_report
+  - id: human_judgment
+    role: Human
+    input: daily_report
+    output: judgments_and_decisions
+    mandatory_for:
+      - high_impact_conclusion
+      - rule_change
+      - risk_action
+  - id: learn
+    role: KnowledgeLifecycleManager
+    input: judgments_and_decisions
+    output: updated_versions

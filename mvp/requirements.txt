@@ -1,0 +1,11 @@
+# Market Research OS MVP Dependencies
+# 沙箱环境已预装大部分，以下为显式声明的核心依赖
+
+akshare>=1.18
+yfinance>=1.1
+baostock>=0.8
+openpyxl>=3.1
+pyyaml>=6.0
+jinja2>=3.1
+
+# 注：pandas, numpy, sqlite3 为 Python 标准库/沙箱预装

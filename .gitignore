@@ -1,13 +1,6 @@
-# Python
-__pycache__/
-*.py[cod]
-*.egg-info/
-
-# 运行时数据（不提交）
-mvp/data/mros.db
-mvp/data/pending_items.json
-mvp/data/reports/
-
-# 环境
-.venv/
 .env
+*.key
+*secret*
+portfolio.json
+data/
+__pycache__/

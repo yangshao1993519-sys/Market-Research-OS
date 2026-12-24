@@ -4,6 +4,31 @@ A股量价研究框架 + 复盘系统。量价关系是核心，技术指标只�
 
 An A-share volume-price research framework and review system. Volume-price structure is the core signal; technical indicators are position references only; fundamentals act as a veto.
 
+![License MIT](https://img.shields.io/badge/license-MIT-green) ![Method](https://img.shields.io/badge/method-volume--price-red) ![Status](https://img.shields.io/badge/status-v0.1.0-blue)
+
+## 核心内容 / Core Modules
+
+<table>
+  <tr>
+    <td><a href="docs/volume-price-rules.md"><img src="assets/icon-volume-price.svg" width="280" alt="量价规则 Volume-Price Rules"></a></td>
+    <td><a href="docs/six-layer-sector-analysis.md"><img src="assets/icon-six-layer.svg" width="280" alt="六层板块分析 Six-Layer Sector Analysis"></a></td>
+    <td><a href="docs/backtest-method.md"><img src="assets/icon-backtest.svg" width="280" alt="回测验证 Backtesting"></a></td>
+  </tr>
+  <tr>
+    <td><a href="templates/morning-report.md"><img src="assets/icon-templates.svg" width="280" alt="复盘模板 Review Templates"></a></td>
+    <td><a href="templates/event-log.md"><img src="assets/icon-event-log.svg" width="280" alt="事件日志 Event Log"></a></td>
+    <td><img src="assets/icon-simulation.svg" width="280" alt="模拟验证 Paper Validation"></td>
+  </tr>
+</table>
+
+## 研究流程 / Research Pipeline
+
+<img src="assets/architecture.svg" width="960" alt="数据→量价筛选→六层分析→判定→复盘流程图">
+
+数据先行，量价筛选定候选，六层分析定板块与阶段，判定提前写死触发/失效/反证，复盘把结论回流到规则——证伪就改，不事后凑结论。
+
+Data first; volume-price screening selects candidates; six-layer analysis sets sector and stage; decisions pre-commit trigger/invalidation/counter-evidence; reviews feed conclusions back into the rules.
+
 ## 这是什么 / What this is
 
 一套可复现的研究方法，不是荐股服务：
@@ -18,6 +43,7 @@ A reproducible research methodology, not a stock-picking service.
 ## 结构 / Structure
 
 ```
+assets/      图标卡片与研究流程图（SVG）
 docs/        框架文档（量价规则、六层分析法、回测方法）
 templates/   复盘模板（晨报/收盘/事件日志）
 examples/    示例代码与脱敏样例数据

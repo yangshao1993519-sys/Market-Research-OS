@@ -4,7 +4,7 @@ A股量价研究框架 + 复盘系统。量价关系是核心，技术指标只�
 
 An A-share volume-price research framework and review system. Volume-price structure is the core signal; technical indicators are position references only; fundamentals act as a veto.
 
-![License MIT](https://img.shields.io/badge/license-MIT-green) ![Method](https://img.shields.io/badge/method-volume--price-red) ![Status](https://img.shields.io/badge/status-v0.1.0-blue) ![Tests](https://github.com/yangshao1993519-sys/Market-Research-OS/actions/workflows/test.yml/badge.svg)
+![License MIT](https://img.shields.io/badge/license-MIT-green) ![Method](https://img.shields.io/badge/method-volume--price-red) ![Status](https://img.shields.io/badge/status-v0.1.0-blue)
 
 ## 核心内容 / Core Modules
 

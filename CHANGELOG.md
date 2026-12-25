@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- v0.2 建设中：假设版本化登记表、数据字典、事件研究协议扩写
+- 2026-12-24 事件研究结果入仓：宽口径 H1 未获支持并停用，H1a/H2b/H4 收窄登记为探索性支持
+- 示例代码新增 classify_v2（量×位置×价格响应）与 event_study 工具（去重/汇总/成本/样本外切分），测试 7 项
+- 研究报告模板 templates/research-report.md
 - 对标高 star 量化项目优化：快速开始+示例输出、FAQ、路线图、CONTRIBUTING、Issue/PR 模板、pytest 测试
 - README 核心内容图标区：6 张 SVG 图标卡（量价规则/六层板块分析/回测验证/复盘模板/事件日志/模拟验证）
 - 研究流程图 assets/architecture.svg（数据→量价筛选→六层分析→判定→复盘）

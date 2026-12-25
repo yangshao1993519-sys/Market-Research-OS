@@ -40,9 +40,10 @@ cd Market-Research-OS
 python3 examples/volume_price.py
 # 输出 / Output:
 # H1_high_volume_distribution_risk
+# H1a_surge_volume_stall_risk
 ```
 
-含义：价格在近 60 日高位区且当日量为 20 日均量 2.6 倍，触发 H1「高位放量=派发警惕」。规则全文见 [docs/volume-price-rules.md](docs/volume-price-rules.md)。
+含义：60 日涨幅超 30%、当日量为 20 日均量 2.6 倍且价格滞涨，触发 H1a 收窄规则。宽口径 H1 已被 2026-12-24 事件研究否定，见 [docs/volume-price-rules.md](docs/volume-price-rules.md) 与 [假设登记表](docs/hypothesis-registry.md)。
 
 然后按顺序读：量价规则 → 六层板块分析 → 回测方法 → 用 templates/ 做每日晨报与收盘复盘。
 
@@ -61,7 +62,7 @@ A reproducible research methodology, not a stock-picking service.
 
 ```
 assets/      图标卡片与研究流程图（SVG）
-docs/        框架文档（量价规则、六层分析法、回测方法）
+docs/        框架文档（量价规则、假设登记、数据字典、六层分析法、回测协议）
 templates/   复盘模板（晨报/收盘/事件日志）
 examples/    示例代码与脱敏样例数据
 ```
@@ -80,7 +81,8 @@ This repository is a research tool and methodology log. It is not investment adv
 ## 路线图 / Roadmap
 
 - [x] v0.1 量价规则 H1-H4、六层分析法、回测方法、复盘模板
-- [ ] H1-H4 样本外验证结果汇总（滚动更新，注明样本与口径）
+- [x] H1-H4 首轮事件研究与假设版本化登记（2026-12-24，探索性）
+- [ ] H1a/H2b/H4 样本外验证（规则冻结后滚动更新）
 - [ ] 选股漏斗示例代码（市值过滤+量价筛选，合成数据）
 - [ ] 事件日志与判定对账的完整脱敏案例
 - [ ] 英文文档补全
